@@ -454,6 +454,7 @@ This works for files changed by any tool, including older versions of this one.
 
 - **Cooldown and targets on buffs**: an unchanged `c` or `n` keeps the card's own per-level values; a changed `c` uses the `c`+4 rule and a changed `n` the n-3 ladder. Before, the typed `c` was copied to every level and `n` was scaled like a skill value. See [Cooldown (c), targets (n) and set 4750](#cooldown-c-targets-n-and-set-4750).
 - New-card chains: Jam/Flurry `c` now runs over the whole chain and Jam `n` uses the n-3 ladder, instead of restarting on each card, so no level or fusion is worse than the one before.
+- **`all="1"` or nothing:** the tool never writes `all="0"`, and removes every `all="0"` it finds in the card files it saves (the console gives the count). Other game tools read any `all` as `all="1"`.
 - **Set 4750 → 4500** on buffed cards, unless `// SET: 4750` applies.
 - New cards keep `Siege` as Siege; it used to be turned into Mortar (Besiege), a different skill.
 - Skills that never go on one card now also include Poison/Venom, Siege/Mortar, Pierce/Rupture and Swipe/Drain (new cards and the review page).

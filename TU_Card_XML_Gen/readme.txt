@@ -632,6 +632,9 @@ CHANGES IN 1.9.0
     (see COOLDOWN (c), TARGETS (n) AND SET 4750 in section 2). Before, the typed
     c was copied to every level and n was scaled like a skill value.
   - Buffed set 4750 cards move to set 4500, unless "// SET: 4750" applies.
+  - all="1" or nothing: the tool never writes all="0", and removes every
+    all="0" in the card files it saves (the console gives the count). Other
+    game tools read any all attribute as all="1".
   - New-card chains: Jam/Flurry c runs over the whole chain and Jam n uses the
     n-3 ladder, instead of restarting on each card.
   - New cards keep Siege as Siege (it used to be turned into Mortar/Besiege).

@@ -744,6 +744,21 @@ namespace TUComparatorLibrary
             Updater.fusionData = fusionDataDoc.XPathSelectElements("//root/fusion_recipe").ToList();
         }
 
+        /// <summary>
+        /// Removes every all="0" under the element and returns how many.  Other game tools treat any all attribute as
+        /// all="1" without checking its value, so the convention is all="1" or nothing (Trevor, 2026-11-25).
+        /// </summary>
+        internal static int RemoveAllZero(XContainer root)
+        {
+            List<XAttribute> zeros = (root is XElement e ? e.DescendantsAndSelf("skill") : root.Descendants("skill"))
+                .Select(s => s.Attribute("all"))
+                .Where(a => a != null && a.Value.Trim() != "1")
+                .Select(a => a!)
+                .ToList();
+            zeros.ForEach(a => a.Remove());
+            return zeros.Count;
+        }
+
         private void SaveCards(List<string> cardsFailedToUpdate, Dictionary<int, XElement> newXmls, Dictionary<int, int> fileForCardId, List<string>? warnings = null, NewCardsOutcome? newCards = null)
         {
             int cardsUpdated = 0;
@@ -786,6 +801,7 @@ namespace TUComparatorLibrary
 
                             //add the new node
                             beforeXml?.ReplaceWith(newXml);
+                            RemoveAllZero(newXml);
 
                             // Write to new file in the folder.
                             File.WriteAllText($"{outputDirectory}//{cardName}.xml", newXml.ToString());
@@ -793,6 +809,11 @@ namespace TUComparatorLibrary
                     }
 
                     // write file to disk, replacing existing.
+                    int allZeroRemoved = RemoveAllZero(oldCardXmls[i]);
+                    if (allZeroRemoved > 0)
+                    {
+                        Console.WriteLine($"file {i + 1}: removed all=\"0\" from {allZeroRemoved} skill(s).");
+                    }
 
                     string filename = $@"cards_section_{i + 1}.xml";
                     File.WriteAllText($@"{oldXmlDirectory}//{filename}", oldCardXmls[i].ToString());
@@ -1040,7 +1061,8 @@ namespace TUComparatorLibrary
                 newSkillXml.SetAttributeValue("y", skillData.y);
             }
 
-            if (skillData.all != null)
+            // all="1" or nothing: other game tools read any all attribute as all="1", so all="0" is never written.
+            if (skillData.all == 1)
             {
                 newSkillXml.SetAttributeValue("all", skillData.all);
             }

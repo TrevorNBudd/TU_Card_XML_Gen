@@ -126,9 +126,9 @@ namespace TU_Card_XML_Gen
                 {
                     node.SetAttributeValue("all", "1");
                 }
-                else if (node.Attribute("all")?.Value == "1")
+                else
                 {
-                    node.SetAttributeValue("all", null);   // an all="0" the tool writes for single-target skills stays
+                    node.SetAttributeValue("all", null);   // all="1" or nothing, never all="0"
                 }
 
                 node.SetAttributeValue("n", n != All && n > 1 ? n : null);
