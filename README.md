@@ -339,7 +339,16 @@ To move the fusion level 0 card of a chain to another set (e.g. between sets 450
 
 Vizier's Gaze // BASESET: 4500
 Exicon Vanisher // BASESET: 4750
+Roadrunner[34139] // BASESET: 4500
 ```
+
+- Names aren't always unique, so a card can be given as `Name[id]`, with the id of any of its levels. The id must belong to a card with that name.
+- If a name without an id matches several cards, nothing is changed for that line, and the console lists each card and its base card so you can pick one:
+  ```
+  Failed BASESET Malika: 2 cards are named "Malika" (line 3). Add the id, e.g. "Malika[1007]". The cards and their base cards:
+    Malika[1007]:  Malika[1007]
+    Malika[26494]:  Malika[1007]
+  ```
 
 - Only the base card's `<set>` changes; nothing else on any card is touched.
 - These lines are never part of a card, so they can sit next to each other or between cards.

@@ -1,4 +1,5 @@
 ﻿using System.Xml.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.XPath;
 using TU_Card_XML_Gen;
 using TU_Card_XML_Gen.NewCards;
@@ -668,12 +669,47 @@ namespace TUComparatorLibrary
                 string label = $"BASESET {request.Name}";
                 try
                 {
-                    Card? named = oldCardObjects.FirstOrDefault(x => x.name.Equals(request.Name));
-                    if (named == null)
+                    // "Name" or "Name[id]" (the id of any level of that card).  Names aren't always unique; ids are.
+                    Match withId = Regex.Match(request.Name, @"^(?<name>.*?)\s*\[\s*(?<id>\d+)\s*\]$");
+                    string name = withId.Success ? withId.Groups["name"].Value.Trim() : request.Name;
+                    Card? named;
+
+                    if (withId.Success)
                     {
-                        Card? differentCase = oldCardObjects.FirstOrDefault(x => x.name.Equals(request.Name, StringComparison.InvariantCultureIgnoreCase));
-                        throw new FormatException($"can't find a card named \"{request.Name}\" (line {request.Line})."
-                            + (differentCase != null ? $" Did you mean \"{differentCase.name}\"?" : " Check the spelling."));
+                        int id = int.Parse(withId.Groups["id"].Value);
+                        named = oldCardObjects.FirstOrDefault(x => x.id == id || x.upgradeLevels.Values.Any(y => y.id == id));
+                        if (named == null)
+                        {
+                            throw new FormatException($"there is no card with id {id} (line {request.Line}).");
+                        }
+
+                        if (name.Length > 0 && !named.name.Equals(name))
+                        {
+                            throw new FormatException($"id {id} is {named.name}, not {name} (line {request.Line}). Check the name and the id.");
+                        }
+                    }
+                    else
+                    {
+                        List<Card> matches = oldCardObjects.Where(x => x.name.Equals(name)).ToList();
+                        if (matches.Count == 0)
+                        {
+                            Card? differentCase = oldCardObjects.FirstOrDefault(x => x.name.Equals(name, StringComparison.InvariantCultureIgnoreCase));
+                            throw new FormatException($"can't find a card named \"{name}\" (line {request.Line})."
+                                + (differentCase != null ? $" Did you mean \"{differentCase.name}\"?" : " Check the spelling."));
+                        }
+
+                        if (matches.Count > 1)
+                        {
+                            IEnumerable<string> choices = matches.Select(m =>
+                            {
+                                Card b = FindCardsToUpdateRecursive(m).First();
+                                return $"  {m.name}[{m.id}]:  {b.name}[{b.id}]";
+                            }).Distinct();
+                            throw new FormatException($"{matches.Count} cards are named \"{name}\" (line {request.Line}). Add the id, e.g. \"{name}[{matches[0].id}]\". The cards and their base cards:{Environment.NewLine}"
+                                + string.Join(Environment.NewLine, choices));
+                        }
+
+                        named = matches[0];
                     }
 
                     // The chain below the named card, lowest first.
@@ -702,7 +738,7 @@ namespace TUComparatorLibrary
                     string oldSet = setNode.Value.Trim();
                     if (oldSet == request.SetId)
                     {
-                        Console.WriteLine($"{request.Name}: base card {baseCard.name} [{baseCard.id}] is already in set {oldSet}.");
+                        Console.WriteLine($"{request.Name}: base card {baseCard.name}[{baseCard.id}] is already in set {oldSet}.");
                         continue;
                     }
 
@@ -715,7 +751,7 @@ namespace TUComparatorLibrary
                     }
 
                     setNode.Value = request.SetId;
-                    Console.WriteLine($"{request.Name}: base card {baseCard.name} [{baseCard.id}] set {oldSet} -> {request.SetId}.");
+                    Console.WriteLine($"{request.Name}: base card {baseCard.name}[{baseCard.id}] set {oldSet} -> {request.SetId}.");
                 }
                 catch (FormatException ex)
                 {

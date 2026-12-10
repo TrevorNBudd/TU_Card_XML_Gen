@@ -272,6 +272,14 @@ MOVING A CHAIN'S BASE SET (BASESET)
 
     // BASESET: Ikadri Rex, 4500
     Vizier's Gaze // BASESET: 4500
+    Roadrunner[34139] // BASESET: 4500
+
+  - Names aren't always unique, so a card can be given as Name[id], with the
+    id of any of its levels. The id must belong to a card with that name.
+  - If a name without an id matches several cards, that line is skipped and
+    the console lists each card and its base card, e.g.
+      Malika[1007]:  Malika[1007]
+      Malika[26494]:  Malika[1007]
 
   - Only the base card's <set> changes; nothing else is touched.
   - These lines are never part of a card, so they can sit next to each other
