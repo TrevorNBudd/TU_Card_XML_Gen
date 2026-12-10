@@ -234,9 +234,10 @@ namespace TUComparatorLibrary
 
             // Load the update file, split into cards.  Comments, blank lines, "---" lines and "// SCALE:" are handled by the reader.
             List<UpdateBlock> updateCards;
+            List<BaseSetRequest> baseSets = new List<BaseSetRequest>();
             try
             {
-                updateCards = UpdateFileReader.Read(updateFilePath, config.Tiered);
+                updateCards = UpdateFileReader.Read(updateFilePath, config.Tiered, baseSets);
             }
             catch (FormatException ex)
             {
@@ -643,7 +644,85 @@ namespace TUComparatorLibrary
 
             }
 
+            ApplyBaseSets(baseSets, newXmls, fileForCardId, cardsFailedToUpdate);
+
             SaveCards(cardsFailedToUpdate, newXmls, fileForCardId, warnings, newCards);
+        }
+
+        /// <summary>
+        /// "// BASESET: Card Name, 4500": moves the fusion level 0 card of that card's chain to the set.  Done after the
+        /// buffs, so it wins over a buff's set 4750 -> 4500 change, and it changes the buffed copy if the chain was buffed.
+        /// </summary>
+        private void ApplyBaseSets(List<BaseSetRequest> baseSets, Dictionary<int, XElement> newXmls, Dictionary<int, int> fileForCardId, List<string> cardsFailedToUpdate)
+        {
+            if (baseSets.Count == 0)
+            {
+                return;
+            }
+
+            Console.WriteLine();
+            Console.WriteLine($"=== Base sets: {baseSets.Count} ===");
+
+            foreach (BaseSetRequest request in baseSets)
+            {
+                string label = $"BASESET {request.Name}";
+                try
+                {
+                    Card? named = oldCardObjects.FirstOrDefault(x => x.name.Equals(request.Name));
+                    if (named == null)
+                    {
+                        Card? differentCase = oldCardObjects.FirstOrDefault(x => x.name.Equals(request.Name, StringComparison.InvariantCultureIgnoreCase));
+                        throw new FormatException($"can't find a card named \"{request.Name}\" (line {request.Line})."
+                            + (differentCase != null ? $" Did you mean \"{differentCase.name}\"?" : " Check the spelling."));
+                    }
+
+                    // The chain below the named card, lowest first.
+                    Card baseCard = FindCardsToUpdateRecursive(named).First();
+
+                    XElement? unit = newXmls.TryGetValue(baseCard.id, out XElement? buffed)
+                        ? buffed
+                        : oldCardXmls[baseCard.fileIndex - 1].XPathSelectElement($"//unit[id='{baseCard.id}']");
+                    if (unit == null)
+                    {
+                        throw new FormatException($"can't find {baseCard.name} [{baseCard.id}] in cards_section_{baseCard.fileIndex}.xml.");
+                    }
+
+                    string fusionLevel = unit.Element("fusion_level")?.Value.Trim() ?? "0";
+                    if (fusionLevel != "0" && fusionLevel != string.Empty)
+                    {
+                        throw new FormatException($"the lowest card found below it is {baseCard.name} [{baseCard.id}], which is fusion level {fusionLevel}, not 0 (it is probably fused from more than one card). Name the fusion level 0 card instead.");
+                    }
+
+                    XElement? setNode = unit.Element("set");
+                    if (setNode == null)
+                    {
+                        throw new FormatException($"{baseCard.name} [{baseCard.id}] has no <set>.");
+                    }
+
+                    string oldSet = setNode.Value.Trim();
+                    if (oldSet == request.SetId)
+                    {
+                        Console.WriteLine($"{request.Name}: base card {baseCard.name} [{baseCard.id}] is already in set {oldSet}.");
+                        continue;
+                    }
+
+                    if (!newXmls.ContainsKey(baseCard.id))
+                    {
+                        unit = new XElement(unit);   // a copy, like buffs: the file is only changed in SaveCards
+                        newXmls.Add(baseCard.id, unit);
+                        fileForCardId.Add(baseCard.id, baseCard.fileIndex);
+                        setNode = unit.Element("set")!;
+                    }
+
+                    setNode.Value = request.SetId;
+                    Console.WriteLine($"{request.Name}: base card {baseCard.name} [{baseCard.id}] set {oldSet} -> {request.SetId}.");
+                }
+                catch (FormatException ex)
+                {
+                    Console.WriteLine($"Failed {label}: {ex.Message}");
+                    cardsFailedToUpdate.Add(label);
+                }
+            }
         }
 
         /// <summary>True while the current card uses tiered scaling, which rounds to nearest instead of down.</summary>

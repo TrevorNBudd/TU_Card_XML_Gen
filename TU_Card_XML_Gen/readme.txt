@@ -266,6 +266,24 @@ COOLDOWN (c), TARGETS (n) AND SET 4750 (buffs)
   Set 4750 is retired: a buffed set 4750 card moves to set 4500 (the console
   says so), unless "// SET: 4750" is above it in the update file.
 
+MOVING A CHAIN'S BASE SET (BASESET)
+  To move the fusion level 0 card of a chain to another set (e.g. between 4500
+  and 4750), name any card in the chain and the new set, in either form:
+
+    // BASESET: Ikadri Rex, 4500
+    Vizier's Gaze // BASESET: 4500
+
+  - Only the base card's <set> changes; nothing else is touched.
+  - These lines are never part of a card, so they can sit next to each other
+    or between cards.
+  - They are applied after the buffs, so "// BASESET: ..., 4750" wins over a
+    buff's automatic 4750 -> 4500, and a chain can be buffed and moved in the
+    same run.
+  - The console lists each one ("base card ... set 4750 -> 4500", or "already
+    in set"). A name that can't be found, or a chain whose lowest card isn't
+    fusion level 0 (a Base Fusion: name the fusion level 0 card), is listed
+    with the failed cards.
+
 
 -----------------------------------------------------------------------
 3. SKILL SYNTAX
@@ -632,6 +650,8 @@ CHANGES IN 1.9.0
     (see COOLDOWN (c), TARGETS (n) AND SET 4750 in section 2). Before, the typed
     c was copied to every level and n was scaled like a skill value.
   - Buffed set 4750 cards move to set 4500, unless "// SET: 4750" applies.
+  - "// BASESET: Card Name, set" moves the fusion level 0 card of that card's
+    chain to the set (see MOVING A CHAIN'S BASE SET in section 2).
   - all="1" or nothing: the tool never writes all="0", and removes every
     all="0" in the card files it saves (the console gives the count). Other
     game tools read any all attribute as all="1".

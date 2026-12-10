@@ -20,6 +20,7 @@ Current version: **1.9.0**. Requires the .NET 8 runtime.
 - [New cards](#new-cards)
 - [Review page](#review-page)
 - [Cooldown (c), targets (n) and set 4750](#cooldown-c-targets-n-and-set-4750)
+- [Moving a chain's base set (BASESET)](#moving-a-chains-base-set-baseset)
 - [Changes in 1.9.0](#changes-in-190)
 - [Changes in 1.8.0](#changes-in-180)
 - [Changes in 1.7.0](#changes-in-170)
@@ -328,6 +329,24 @@ The console says which rule each skill got, e.g. `jam: c 3 -> 2, c+4 rule` or `j
 
 **Set 4750** is retired: a buffed card in set 4750 is moved to set 4500 (the console says so), unless `// SET: 4750` is above it in the update file.
 
+## Moving a chain's base set (BASESET)
+
+To move the fusion level 0 card of a chain to another set (e.g. between sets 4500 and 4750), name any card in the chain and the new set. Either form works, anywhere in the update file:
+
+```
+// BASESET: Ikadri Rex, 4500
+// BASESET: Colossal Monstrosity, 4750
+
+Vizier's Gaze // BASESET: 4500
+Exicon Vanisher // BASESET: 4750
+```
+
+- Only the base card's `<set>` changes; nothing else on any card is touched.
+- These lines are never part of a card, so they can sit next to each other or between cards.
+- They are applied after the buffs, so `// BASESET: ..., 4750` wins over a buff's automatic 4750 → 4500, and a chain can be buffed and moved in the same run.
+- The console lists each one, e.g. `Ikadri Rex: base card Ikadri [12345] set 4750 -> 4500.`, or says the card is already in that set.
+- A name that can't be found, or a chain whose lowest card isn't fusion level 0 (e.g. a Base Fusion made from several cards; name the fusion level 0 card then), is listed with the failed cards.
+
 ## Mass nerf poison
 
 Set `<Operation>massnerfpoison</Operation>`. Every card whose max level has Poison gets Poison multiplied by `<Factor>` on every level, rounded **up**. The update file isn't used. The XMLs are changed in place, as above.
@@ -454,6 +473,7 @@ This works for files changed by any tool, including older versions of this one.
 
 - **Cooldown and targets on buffs**: an unchanged `c` or `n` keeps the card's own per-level values; a changed `c` uses the `c`+4 rule and a changed `n` the n-3 ladder. Before, the typed `c` was copied to every level and `n` was scaled like a skill value. See [Cooldown (c), targets (n) and set 4750](#cooldown-c-targets-n-and-set-4750).
 - New-card chains: Jam/Flurry `c` now runs over the whole chain and Jam `n` uses the n-3 ladder, instead of restarting on each card, so no level or fusion is worse than the one before.
+- **`// BASESET:`** moves the fusion level 0 card of a named card's chain to another set. See [Moving a chain's base set](#moving-a-chains-base-set-baseset).
 - **`all="1"` or nothing:** the tool never writes `all="0"`, and removes every `all="0"` it finds in the card files it saves (the console gives the count). Other game tools read any `all` as `all="1"`.
 - **Set 4750 → 4500** on buffed cards, unless `// SET: 4750` applies.
 - New cards keep `Siege` as Siege; it used to be turned into Mortar (Besiege), a different skill.

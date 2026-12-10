@@ -37,6 +37,14 @@ namespace TU_Card_XML_Gen
         Buff
     }
 
+    /// <summary>A "// BASESET:" request: move the fusion level 0 card of Name's chain to set SetId.</summary>
+    internal class BaseSetRequest
+    {
+        public string Name = string.Empty;
+        public string SetId = string.Empty;
+        public int Line;
+    }
+
     /// <summary>
     /// Splits an update file into cards.
     ///
@@ -53,6 +61,8 @@ namespace TU_Card_XML_Gen
     ///    cards / buffs; "// NEW: AUTO" goes back to deciding from each card's lines.
     ///  - "// REORDER: TRUE" / "FALSE" (or REORDERSKILLS) puts the skills of the cards that follow into
     ///    COMDEV's standard order / keeps them as typed; "// REORDER: AUTO" goes back to config.xml's setting.
+    ///  - "// BASESET: Card Name, 4500" (or "Card Name // BASESET: 4500" on a line of its own) moves the
+    ///    fusion level 0 card of that card's chain to the set.  These lines are never part of a card.
     /// Works with both Windows (CRLF) and Unix (LF) line endings.
     /// </summary>
     internal static class UpdateFileReader
@@ -61,14 +71,17 @@ namespace TU_Card_XML_Gen
         private static readonly Regex ScaleDirective = new Regex(@"^\s*scale\s*:(.*)$", RegexOptions.IgnoreCase);
         private static readonly Regex SetDirective = new Regex(@"^\s*set\s*:\s*(?<set>\d+)\s*$", RegexOptions.IgnoreCase);
         private static readonly Regex ReorderDirective = new Regex(@"^\s*\[?\s*reorder(?:skills)?\s*(?::\s*\[?\s*(?<value>true|false|auto)\s*\]?)?\s*\]?\s*$", RegexOptions.IgnoreCase);
+        private static readonly Regex BaseSetWithName = new Regex(@"^\s*\[?\s*baseset\s*:\s*(?<name>.+)\s*,\s*(?<set>\d+)\s*\]?\s*$", RegexOptions.IgnoreCase);
+        private static readonly Regex BaseSetOnly = new Regex(@"^\s*\[?\s*baseset\s*:\s*(?<set>\d+)\s*\]?\s*$", RegexOptions.IgnoreCase);
         private static readonly Regex KindDirective = new Regex(@"^\s*\[?\s*(?<kind>new|buff)\s*(?::\s*(?<value>true|false|auto))?\s*\]?\s*$", RegexOptions.IgnoreCase);
 
-        public static List<UpdateBlock> Read(string path, TieredScaling configTiered)
+        public static List<UpdateBlock> Read(string path, TieredScaling configTiered, List<BaseSetRequest>? baseSets = null)
         {
-            return Parse(File.ReadAllLines(path), configTiered);
+            return Parse(File.ReadAllLines(path), configTiered, baseSets);
         }
 
-        public static List<UpdateBlock> Parse(IEnumerable<string> rawLines, TieredScaling configTiered)
+        /// <param name="baseSets">Receives the "// BASESET:" requests, in file order.  Null = they are ignored.</param>
+        public static List<UpdateBlock> Parse(IEnumerable<string> rawLines, TieredScaling configTiered, List<BaseSetRequest>? baseSets = null)
         {
             List<UpdateBlock> blocks = new List<UpdateBlock>();
             UpdateBlock? current = null;
@@ -88,6 +101,29 @@ namespace TU_Card_XML_Gen
                 if (hadComment)
                 {
                     string commentText = rawLine.Substring(rawLine.IndexOf("//", StringComparison.Ordinal) + 2);
+
+                    // "// BASESET: Name, 4500" or "Name // BASESET: 4500".  The second form uses the whole line, so it
+                    // ends any card in progress and isn't added to one.
+                    Match baseSetWithName = BaseSetWithName.Match(commentText);
+                    Match baseSetOnly = BaseSetOnly.Match(commentText);
+                    if (baseSetWithName.Success || baseSetOnly.Success)
+                    {
+                        string name = baseSetWithName.Success ? baseSetWithName.Groups["name"].Value.Trim() : StripComment(rawLine).Trim();
+                        string set = (baseSetWithName.Success ? baseSetWithName : baseSetOnly).Groups["set"].Value;
+                        if (name.Length == 0)
+                        {
+                            throw new FormatException($"Line {lineNumber} of the update file: BASESET needs a card name, e.g. \"// BASESET: Ikadri Rex, 4500\" or \"Ikadri Rex // BASESET: 4500\".");
+                        }
+
+                        baseSets?.Add(new BaseSetRequest { Name = name, SetId = set, Line = lineNumber });
+                        if (baseSetOnly.Success)
+                        {
+                            current = null;
+                            continue;
+                        }
+
+                        continue;
+                    }
 
                     Match setDirective = SetDirective.Match(commentText);
                     if (setDirective.Success)
