@@ -281,6 +281,22 @@ namespace TUComparatorLibrary
                 Console.WriteLine($"=== Buffs: {buffBlocks.Count} card(s) ===");
             }
 
+            // MISSION buffs: which cards in this run are mission cards, so a mission card's Summon can pick the summoned
+            // card's level at the same mission level (see MissionScaling).
+            missionByCardId.Clear();
+            foreach (UpdateBlock block in buffBlocks.Where(b => b.Mission != null && b.Lines.Count > 0))
+            {
+                try
+                {
+                    Card c = FindCardByNameOrId(block.Lines[0], false, $"line {block.StartLine}");
+                    missionByCardId[c.id] = block.Mission!;
+                }
+                catch (FormatException)
+                {
+                    // reported when the card itself is processed
+                }
+            }
+
             foreach (UpdateBlock updateCard in buffBlocks)
             {
                 // the card name should be the first line
@@ -303,15 +319,9 @@ namespace TUComparatorLibrary
 
                     string cardName = updateCardLines[0];
 
-                    Card cardToUpdateRequest = oldCardObjects.Where(x => x.name.Equals(cardName)).FirstOrDefault();
-
-                    if (cardToUpdateRequest == null)
-                    {
-                        // Used to be skipped silently.  Fail it so it shows in the failed list.
-                        Card? differentCase = oldCardObjects.FirstOrDefault(x => x.name.Equals(cardName, StringComparison.InvariantCultureIgnoreCase));
-                        throw new FormatException($"Can't find a card named \"{cardName}\"."
-                            + (differentCase != null ? $" Did you mean \"{differentCase.name}\"? Names must match exactly, including capitals." : " Check the spelling."));
-                    }
+                    // "Name" or "Name[id]" (the id of any level of that card).  Names aren't always unique (many NPC
+                    // cards share a name with a player card); a name that matches more than one card is an error.
+                    Card cardToUpdateRequest = FindCardByNameOrId(cardName, false, $"line {updateCard.StartLine}");
 
                     try
                     {
@@ -430,6 +440,14 @@ namespace TUComparatorLibrary
 
                     roundToNearest = tiered != null;
 
+                    // "// MISSION: CAP n": CardBuilder mission rules (MissionScaling) instead of the scaling above.
+                    MissionScaling? mission = updateCard.Mission;
+                    missionRounding = mission != null;
+                    if (mission != null && cardXMLsToUpdate.Count > 1)
+                    {
+                        throw new FormatException($"MISSION buffs are for single cards; {cardName} is part of a {cardXMLsToUpdate.Count}-card fusion chain.");
+                    }
+
                     // Which tiered range each stage gets (index into tiered.FusionLevels); see TieredScaling.RangeIndexes.
                     // A stage with no range (the first stage of a four-stage commander when only three ranges are set)
                     // is left exactly as it is.
@@ -451,7 +469,12 @@ namespace TUComparatorLibrary
                         }
                     }
 
-                    Console.WriteLine(tiered == null
+                    int missionLevelCount = cardXMLsToUpdate[0].XPathSelectElements("upgrade").Count() + 1;
+                    string missionLevels = mission == null ? string.Empty
+                        : string.Join(" ", Enumerable.Range(1, missionLevelCount).Select(j => mission.MissionLevel(j, missionLevelCount).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)));
+                    Console.WriteLine(mission != null
+                        ? $"  Scaling: mission ({mission}), game levels 1..{missionLevelCount} = mission levels {missionLevels}"
+                        : tiered == null
                         ? "  Scaling: autostats"
                         : isSummoned
                             ? $"  Scaling: tiered, summoned card {tiered.Summoned}"
@@ -463,9 +486,22 @@ namespace TUComparatorLibrary
                     List<XElement> typedSkills = skillLines.Select(l => BuildSingleSkillXml(l, 1.0, 1.0)).ToList();
                     CountAndCooldown countAndCooldown = new CountAndCooldown(typedSkills, oldLevels);
                     int chainLevels = oldLevels.Sum(l => l.Count);
-                    foreach (string note in countAndCooldown.Notes)
+                    if (mission == null)
                     {
-                        Console.WriteLine("  " + note);
+                        foreach (string note in countAndCooldown.Notes)
+                        {
+                            Console.WriteLine("  " + note);
+                        }
+                    }
+                    else
+                    {
+                        int? rarity = MissionScaling.RarityFromLine(updateCardLines[1]);
+                        XElement? rarityNode = cardXMLsToUpdate[0].Element("rarity");
+                        if (rarity != null && rarityNode != null && rarityNode.Value.Trim() != rarity.Value.ToString())
+                        {
+                            Console.WriteLine($"  rarity {rarityNode.Value.Trim()} -> {rarity.Value} (MISSION: line 2's rarity is used).");
+                            rarityNode.Value = rarity.Value.ToString();
+                        }
                     }
 
                     // Set 4750 is retired: a buffed 4750 card moves to 4500, unless "// SET: 4750" applies to it.
@@ -517,6 +553,11 @@ namespace TUComparatorLibrary
                             scalingFactor = tiered.Factor(rangeIndex[i], isSummoned, 1, upgrades.Count + 1);
                         }
 
+                        if (mission != null)
+                        {
+                            scalingFactor = MissionScaling.Factor(mission.MissionLevel(1, upgrades.Count + 1));
+                        }
+
                         // Level 1 is on the card
                         // remove the delay node, and add it if needed.
                         if (cardXmlToUpdate.XPathSelectElement("cost") != null && delay != -1)
@@ -546,12 +587,21 @@ namespace TUComparatorLibrary
                         {
                             // the last X lines are skills, already converted to skill IDs.
                             // Base them off of the last card.
+                            currentMissionLevel = mission?.MissionLevel(1, upgrades.Count + 1);
                             outputSkills.Add(BuildSingleSkillXml(skillLine, scalingFactor, summonScalingFactor));
+                            currentMissionLevel = null;
                         }
 
                         int stageFromTop = (cardXMLsToUpdate.Count - 1) - i;
                         int levelsBefore = oldLevels.Take(i).Sum(l => l.Count);
-                        countAndCooldown.Apply(outputSkills, oldLevels[i][0], stageFromTop, 1, upgrades.Count + 1, levelsBefore + 1, chainLevels);
+                        if (mission != null)
+                        {
+                            MissionScaling.ApplyCountAndCooldown(outputSkills, typedSkills, mission.MissionLevel(1, upgrades.Count + 1));
+                        }
+                        else
+                        {
+                            countAndCooldown.Apply(outputSkills, oldLevels[i][0], stageFromTop, 1, upgrades.Count + 1, levelsBefore + 1, chainLevels);
+                        }
 
                         cardXmlToUpdate.XPathSelectElements("skill").Remove();
 
@@ -578,6 +628,11 @@ namespace TUComparatorLibrary
                                 scalingFactor = tiered.Factor(rangeIndex[i], isSummoned, k + 2, upgrades.Count + 1);
                             }
 
+                            if (mission != null)
+                            {
+                                scalingFactor = MissionScaling.Factor(mission.MissionLevel(k + 2, upgrades.Count + 1));
+                            }
+
                             // Base card healths and attacks
                             upgrade.XPathSelectElement("health")?.Remove();
 
@@ -601,10 +656,19 @@ namespace TUComparatorLibrary
                             {
                                 // the last X lines are skills, already converted to skill IDs.
                                 // Base them off of the last card.
+                                currentMissionLevel = mission?.MissionLevel(k + 2, upgrades.Count + 1);
                                 upgradeOutputSkills.Add(BuildSingleSkillXml(skillLine, scalingFactor, summonScalingFactor));
+                                currentMissionLevel = null;
                             }
 
-                            countAndCooldown.Apply(upgradeOutputSkills, oldLevels[i][Math.Min(k + 1, oldLevels[i].Count - 1)], stageFromTop, k + 2, upgrades.Count + 1, levelsBefore + k + 2, chainLevels);
+                            if (mission != null)
+                            {
+                                MissionScaling.ApplyCountAndCooldown(upgradeOutputSkills, typedSkills, mission.MissionLevel(k + 2, upgrades.Count + 1));
+                            }
+                            else
+                            {
+                                countAndCooldown.Apply(upgradeOutputSkills, oldLevels[i][Math.Min(k + 1, oldLevels[i].Count - 1)], stageFromTop, k + 2, upgrades.Count + 1, levelsBefore + k + 2, chainLevels);
+                            }
 
                             upgrade.XPathSelectElements("skill").Remove();
 
@@ -763,6 +827,12 @@ namespace TUComparatorLibrary
 
         /// <summary>True while the current card uses tiered scaling, which rounds to nearest instead of down.</summary>
         private bool roundToNearest = false;
+        // MISSION buffs round up, as CardBuilder's mission mode (see MissionScaling).
+        private bool missionRounding = false;
+
+        // MISSION buffs: the mission level of the level being built (null otherwise), and the mission cards in this run.
+        private double? currentMissionLevel = null;
+        private readonly Dictionary<int, MissionScaling> missionByCardId = new Dictionary<int, MissionScaling>();
 
         /// <summary>
         /// Scales a max value.  A max of 0 stays 0 at every level; anything else is rounded
@@ -775,6 +845,11 @@ namespace TUComparatorLibrary
                 return 0;
             }
 
+            if (missionRounding)
+            {
+                return MissionScaling.Scale(maxValue, scalingFactor);
+            }
+
             double scaled = maxValue * scalingFactor;
             int rounded = roundToNearest
                 ? Convert.ToInt32(Math.Round(scaled, MidpointRounding.AwayFromZero))
@@ -785,7 +860,62 @@ namespace TUComparatorLibrary
 
         private bool IsCardName(string name)
         {
+            Match withId = Regex.Match(name, @"^(?<name>.*?)\s*\[\s*(?<id>\d+)\s*\]$");
+            if (withId.Success)
+            {
+                name = withId.Groups["name"].Value.Trim();
+            }
+
             return oldCardObjects.Any(x => x.name.Equals(name, StringComparison.InvariantCultureIgnoreCase));
+        }
+
+        /// <summary>
+        /// Finds a card by "Name" or "Name[id]" (the id of any of its levels).  A name that matches more than one card
+        /// throws, listing the cards and their base cards, so a buff or summon never lands on the wrong card.
+        /// </summary>
+        private Card FindCardByNameOrId(string text, bool ignoreCase, string where)
+        {
+            StringComparison cmp = ignoreCase ? StringComparison.InvariantCultureIgnoreCase : StringComparison.Ordinal;
+            Match withId = Regex.Match(text.Trim(), @"^(?<name>.*?)\s*\[\s*(?<id>\d+)\s*\]$");
+            string name = withId.Success ? withId.Groups["name"].Value.Trim() : text.Trim();
+
+            if (withId.Success)
+            {
+                int id = int.Parse(withId.Groups["id"].Value);
+                Card? byId = oldCardObjects.FirstOrDefault(x => x.id == id || x.upgradeLevels.Values.Any(y => y.id == id));
+                if (byId == null)
+                {
+                    throw new FormatException($"There is no card with id {id} ({where}).");
+                }
+
+                if (name.Length > 0 && !byId.name.Equals(name, cmp))
+                {
+                    throw new FormatException($"Id {id} is {byId.name}, not {name} ({where}). Check the name and the id.");
+                }
+
+                return byId;
+            }
+
+            List<Card> matches = oldCardObjects.Where(x => x.name.Equals(name, cmp)).ToList();
+            if (matches.Count == 0)
+            {
+                Card? differentCase = ignoreCase ? null : oldCardObjects.FirstOrDefault(x => x.name.Equals(name, StringComparison.InvariantCultureIgnoreCase));
+                throw new FormatException($"Can't find a card named \"{name}\" ({where})."
+                    + (differentCase != null ? $" Did you mean \"{differentCase.name}\"? Names must match exactly, including capitals." : " Check the spelling."));
+            }
+
+            if (matches.Count > 1)
+            {
+                IEnumerable<string> choices = matches.Select(m =>
+                {
+                    Card b = FindCardsToUpdateRecursive(m).First();
+                    return $"  {m.name}[{m.id}]:  {b.name}[{b.id}]";
+                }).Distinct();
+                throw new FormatException($"{matches.Count} cards are named \"{name}\" ({where}). Add the id, e.g. \"{name}[{matches[0].id}]\". The cards and their base cards:{Environment.NewLine}"
+                    + string.Join(Environment.NewLine, choices));
+            }
+
+            return matches[0];
         }
 
         /// <summary>
@@ -1288,6 +1418,13 @@ namespace TUComparatorLibrary
                         newAll = 1;
                         newValue = int.Parse(skillString[2]);
                     }
+                    else if (skillString.Length >= 3 && int.TryParse(skillString[1], out int targets) && int.TryParse(skillString[2], out int targetsValue))
+                    {
+                        // "Sunder 3 11": 3 targets (n), value 11.  The game has n on these skills (e.g. Sunder n="3").
+                        newAll = 0;
+                        newNumber = targets;
+                        newValue = targetsValue;
+                    }
                     else
                     {
                         newAll = 0;
@@ -1501,13 +1638,8 @@ namespace TUComparatorLibrary
                     string[] nameSections = skillString.Skip(1).Take(skillString.Length - 1).ToArray();
                     string summonCardName = string.Join(" ", nameSections);
 
-                    summonCard = oldCardObjects.Where(x => x.name.Equals(summonCardName, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
-
-                    if (summonCard == null)
-                    {
-                        Console.WriteLine($"Can't find summon card \"{summonCardName}\"");
-                        throw new Exception($"Can't find summon card \"{summonCardName}\"");
-                    }
+                    // "Summon Name" or "Summon Name[id]"; a name that matches more than one card is an error.
+                    summonCard = FindCardByNameOrId(summonCardName, true, "Summon");
                     // With the summon card retrieved, we'll worry about scaling it below.
 
                     break;
@@ -1537,7 +1669,16 @@ namespace TUComparatorLibrary
             int? cardId = null;
 
             // scale the summon card ID
-            if (summonCard != null)
+            if (summonCard != null && currentMissionLevel != null && missionByCardId.TryGetValue(summonCard.id, out MissionScaling? summonedMission))
+            {
+                // MISSION: the summoned mission card's level at the same mission level, or its top level if that is
+                // lower (a card stepped down where the mission is hardest is capped below the summoner).
+                int count = summonCard.upgradeLevels.Count;
+                double want = Math.Min(currentMissionLevel.Value, summonedMission.Cap);
+                int best = Enumerable.Range(1, count).OrderBy(j => Math.Abs(summonedMission.MissionLevel(j, count) - want)).ThenByDescending(j => j).First();
+                cardId = best == 1 ? summonCard.id : summonCard.upgradeLevels[best].id;
+            }
+            else if (summonCard != null)
             {
                 int levelCount = summonCard.upgradeLevels.Count; // include the base card
 

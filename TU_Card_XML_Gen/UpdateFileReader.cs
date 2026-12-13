@@ -27,6 +27,9 @@ namespace TU_Card_XML_Gen
         /// <summary>From "// REORDER: TRUE|FALSE" (or REORDERSKILLS) above this card.  null (or AUTO) = config.xml's ReorderSkills.</summary>
         public bool? ReorderSkills;
 
+        /// <summary>From "// MISSION: CAP n [STEP s]" above this card: a mission-card buff (see MissionScaling).  null = a normal buff.</summary>
+        public MissionScaling? Mission;
+
         public string Name => Lines.Count > 0 ? Lines[0] : string.Empty;
     }
 
@@ -61,6 +64,8 @@ namespace TU_Card_XML_Gen
     ///    cards / buffs; "// NEW: AUTO" goes back to deciding from each card's lines.
     ///  - "// REORDER: TRUE" / "FALSE" (or REORDERSKILLS) puts the skills of the cards that follow into
     ///    COMDEV's standard order / keeps them as typed; "// REORDER: AUTO" goes back to config.xml's setting.
+    ///  - "// MISSION: CAP 5" (optionally "STEP 0.5") makes the buffs that follow mission cards (see MissionScaling);
+    ///    "// MISSION: OFF" goes back to normal buffs.
     ///  - "// BASESET: Card Name, 4500" (or "Card Name // BASESET: 4500" on a line of its own) moves the
     ///    fusion level 0 card of that card's chain to the set.  These lines are never part of a card.
     /// Works with both Windows (CRLF) and Unix (LF) line endings.
@@ -90,6 +95,7 @@ namespace TU_Card_XML_Gen
             string? currentSet = null;
             BlockKind currentKind = BlockKind.Auto;
             bool? currentReorder = null;
+            MissionScaling? currentMission = null;
             int lineNumber = 0;
 
             foreach (string rawLine in rawLines)
@@ -154,6 +160,20 @@ namespace TU_Card_XML_Gen
                             + (currentReorder == null ? "reordered or not as config.xml's ReorderSkills says" : currentReorder.Value ? "put into COMDEV's standard order" : "kept in the order typed") + ".");
                     }
 
+                    try
+                    {
+                        if (MissionScaling.TryParseDirective(commentText, out MissionScaling? mission))
+                        {
+                            currentMission = mission;
+                            Console.WriteLine($"Line {lineNumber}: the buffs that follow are "
+                                + (mission == null ? "normal buffs" : $"mission cards ({mission}): typed values are the 6-level design, CardBuilder mission rules") + ".");
+                        }
+                    }
+                    catch (FormatException ex)
+                    {
+                        throw new FormatException($"Line {lineNumber} of the update file: {ex.Message}", ex);
+                    }
+
                     Match directive = ScaleDirective.Match(commentText);
                     if (directive.Success)
                     {
@@ -200,7 +220,8 @@ namespace TU_Card_XML_Gen
                         Scaling = currentScaling,
                         SetId = currentSet,
                         Kind = currentKind,
-                        ReorderSkills = currentReorder
+                        ReorderSkills = currentReorder,
+                        Mission = currentMission
                     };
                     blocks.Add(current);
                     gapHasSummonSeparator = false;

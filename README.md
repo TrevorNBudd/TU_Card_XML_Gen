@@ -96,6 +96,7 @@ Spaces and tabs at the start or end of any line are ignored, so a line holding o
 ### Card name (line 1)
 
 - Must match the in-game name **exactly**, including capitalisation and spacing.
+- Names aren't always unique (many NPC cards share a name with a player card). Give such a card as `Name[id]`, with the id of any of its levels, e.g. `Lucent Rider[5402]`. A name that matches more than one card fails, and the console lists the cards and their ids.
 - Use the name of the **highest fusion tier** you want changed. The tool walks the fusion recipes backwards and updates every lower tier for you. Commanders are followed through their ascension recipes too (Neocyte Fusion Core, Neocyte Core, Altar).
 - The old `Name1|Name2|Name3` pipe syntax is gone.
 
@@ -182,19 +183,19 @@ Counter 20
 | Wall, Rush | *(no parameters)* | `Wall` |
 | Armor, Counter, Pierce, Poison, Leech, Evade, Berserk, Corrosive, Inhibit, Valor, Legion, Payback, Avenge, Refresh, Venom, Mend, Swipe, Rupture, Allegiance, Drain, Stasis, Revenge, Coalition, Sabotage, Barrier, Subdue, Tribute, Bravery, Absorb, Disease, Mark, Fortify, Hunt, Scavenge | `<skill> <value>` | `Armor 40` |
 | Flurry, Mimic | `<skill> [<value>] [every <cd>]` | `Flurry 2 every 4`, `Flurry every 6`, `Mimic 50` |
-| Strike, Weaken, Siege, Mortar, Enfeeble, Sunder | `<skill> [all] <value>` | `Strike all 50`, `Weaken 30` |
+| Strike, Weaken, Siege, Mortar, Enfeeble, Sunder | `<skill> [all \| <n>] <value>` | `Strike all 50`, `Weaken 30`, `Sunder 3 11` (3 targets) |
 | Heal, Rally, Protect | `<skill> [all] [<faction>] <value>` | `Rally all Righteous 100`, `Heal 20` |
 | Jam | `Jam <n or all>` / `Jam every <cd>` / `Jam <n or all> every <cd>` | `Jam 2`, `Jam every 4`, `Jam all every 5` |
 | Overload | `Overload <n or all> [<faction>]` | `Overload all`, `Overload 2 Xeno` |
 | Enrage, Entrap | `<skill> <value>` / `<skill> <all, n or faction> <value>` / `<skill> <all or n> <faction> <value>` | `Enrage 30`, `Enrage Xeno 30`, `Entrap 2 Raider 40` |
 | Enhance | `Enhance [<n or all>] <skill> <value>` | `Enhance Armor 20`, `Enhance all Counter 15` |
 | Evolve | `Evolve [<n or all>] <skill> [to] <skill>` | `Evolve Armor to Counter`, `Evolve all Armor into Counter`, `Evolve 2 Armor Counter` |
-| Summon | `Summon <card name>` | `Summon Hive Drone play` |
+| Summon | `Summon <card name>` or `Summon <card name>[id]` | `Summon Hive Drone play`, `Summon Vaporwing[48992] attacked` |
 
 Notes:
 
 - **`Jam 4` means 4 targets, not a cooldown.** Use `Jam every 4` for the cooldown.
-- **Summon** looks the card up by name (any case). Lower tiers and levels of the summoner get a lower upgrade level of the summoned card; the top gets the max.
+- **Summon** looks the card up by name (any case); a name shared by several cards needs `[id]`. Lower tiers and levels of the summoner get a lower upgrade level of the summoned card; the top gets the max.
 
 ## Triggers
 
@@ -356,6 +357,40 @@ Roadrunner[34139] // BASESET: 4500
 - The console lists each one, e.g. `Ikadri Rex: base card Ikadri [12345] set 4750 -> 4500.`, or says the card is already in that set.
 - A name that can't be found, or a chain whose lowest card isn't fusion level 0 (e.g. a Base Fusion made from several cards; name the fusion level 0 card then), is listed with the failed cards.
 
+## Mission cards (MISSION)
+
+For campaign or mission enemies made by buffing existing cards (usually set 6000 NPC cards), tuned with MissionBuilder:
+
+```
+// MISSION: CAP 5
+Goreus
+Xeno Vindicator
+27/50/4
+Summon Pherian OnPlay
+Armor 21
+Subdue 21
+
+// MISSION: CAP 6 STEP 0.5        // a 10-level card
+Delphi of the Pantheon
+Righteous Mythic Structure
+161/0
+...
+
+// MISSION: OFF                   // back to normal buffs
+```
+
+- The values typed are the tuned **6-level design**, the numbers in MissionBuilder's `tuned_prototype.txt` (its level 6), not the capped values.
+- `CAP n` is the highest mission level the card is used at. It becomes the card's top game level, and each game level below is `STEP` mission levels lower (default 1). So a 6-level card with `CAP 5` has game levels 1..6 = mission levels 0..5, and the campaign uses game level = mission level + 1.
+- Every level is built with **CardBuilder's mission rules** at its mission level L, so the game cards match what MissionTuner and the campaign sim tested:
+  - attack, health and skill values: typed × (0.5 + 0.5 (L − 1) / 5), rounded **up** (0 stays 0, never below 1);
+  - `n` and `all` stay as typed on every level (no n-3 ladder), except Jam `n`, which rises from 1 at L1 to the typed `n` at L6;
+  - Jam `c`: typed `c` + (6 − L) (`every 1` means no `c`, as in CardBuilder); Flurry `c`: typed `c` + 4 at L1 down to the typed `c` at L6; Flurry `x` stays as typed;
+  - **Summon** of another MISSION card in the same run picks that card's level at the same mission level, or its top level if that is lower (a card stepped down on Hard has a lower cap than its summoner);
+  - line 2's rarity word (Common … Mythic) is written to the card. Line 2 is ignored for normal buffs.
+- Mission levels below the lowest one used carry on down the same line (they're there only because the card has 6 levels).
+- Single cards only: a card in a fusion chain fails.
+- A card whose levels must have **different skills** (e.g. the links of a summon chain such as Scrapformer or Kalihmah's Artery) can't be written as a buff; write its XML by hand.
+
 ## Mass nerf poison
 
 Set `<Operation>massnerfpoison</Operation>`. Every card whose max level has Poison gets Poison multiplied by `<Factor>` on every level, rounded **up**. The update file isn't used. The XMLs are changed in place, as above.
@@ -363,7 +398,7 @@ Set `<Operation>massnerfpoison</Operation>`. Every card whose max level has Pois
 ## Gotchas
 
 - Line 2 must exist even though it's ignored; skipping it makes the tool read your first skill as stats.
-- Card names (line 1) are matched exactly and the first match wins. A typo fails the card with *"Can't find a card named …"*, and suggests the right name if only the capitals are wrong.
+- Card names (line 1) are matched exactly. A name shared by several cards fails until you add `[id]`. A typo fails the card with *"Can't find a card named …"*, and suggests the right name if only the capitals are wrong.
 - A card that fails is left exactly as it was in the XMLs, along with every fusion tier the tool found for it. Fix the update file and run that card again.
 - A card can only be updated once per run. If a later card shares fusion tiers with an earlier one (e.g. Pure Benediction, then Holy Benediction), the later one fails without changing anything. Do them in separate runs.
 - `Jam 4` is four targets, not "every 4".
@@ -479,6 +514,10 @@ Filters at the top: **Only cards with warnings** and **Only changed cards**.
 This works for files changed by any tool, including older versions of this one.
 
 ## Changes in 1.9.0
+
+- **`// MISSION: CAP n`**: buffs for mission and campaign enemies, built with CardBuilder's mission rules and capped at the highest level used. See [Mission cards](#mission-cards-mission).
+- **`Name[id]` for buffs and Summons**: a buff or Summon whose name matches several cards now fails with the list of ids, instead of silently using the first one.
+- `Sunder 3 11` (and Strike, Weaken, Siege, Mortar, Enfeeble): a number before the value is the number of targets (`n`).
 
 - **Cooldown and targets on buffs**: an unchanged `c` or `n` keeps the card's own per-level values; a changed `c` uses the `c`+4 rule and a changed `n` the n-3 ladder. Before, the typed `c` was copied to every level and `n` was scaled like a skill value. See [Cooldown (c), targets (n) and set 4750](#cooldown-c-targets-n-and-set-4750).
 - New-card chains: Jam/Flurry `c` now runs over the whole chain and Jam `n` uses the n-3 ladder, instead of restarting on each card, so no level or fusion is worse than the one before.
