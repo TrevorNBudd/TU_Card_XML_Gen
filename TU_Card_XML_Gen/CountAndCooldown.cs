@@ -47,7 +47,16 @@ namespace TU_Card_XML_Gen
                 // c
                 int newC = C(skill);
                 int? oldC = old == null ? null : C(old);
-                if (newC <= 1 && (oldC ?? 1) <= 1)
+                if (skill.Attribute("trigger") != null)
+                {
+                    // On Play / On Attacked / On Death skills fire on their trigger: never a c (as in the game data).
+                    cMode.Add(Mode.AsTyped);
+                    if ((oldC ?? 1) > 1)
+                    {
+                        Notes.Add($"{id}: now On {skill.Attribute("trigger")!.Value}, so no c on any level (was every {oldC}).");
+                    }
+                }
+                else if (newC <= 1 && (oldC ?? 1) <= 1)
                 {
                     cMode.Add(Mode.AsTyped);
                 }

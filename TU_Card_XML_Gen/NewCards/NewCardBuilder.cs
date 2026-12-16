@@ -389,6 +389,18 @@ namespace TU_Card_XML_Gen.NewCards
         /// <summary>Round up; a typed 0 stays 0.</summary>
         public static int Scale(double raw, double factor) => raw == 0 ? 0 : (int)Math.Ceiling(raw * factor);
 
+        /// <summary>
+        /// The set of a chain's fused tiers (fusion level 1 and 2): 2500 for a Base Fusion root (set 1000), 2000 for a
+        /// box/reward/chance root (3000, 3001, 4250, 4500, 4750, 9000).  Any other set is kept.  Matches the game data,
+        /// where only the base card carries the box/reward set (Trevor, 2026-12-16).
+        /// </summary>
+        internal static string FusedSet(string rootSet) => rootSet.Trim() switch
+        {
+            "1000" => "2500",
+            "3000" or "3001" or "4250" or "4500" or "4750" or "9000" => "2000",
+            _ => rootSet,
+        };
+
         internal static int LinearScaled(double start, double end, int level, int maxLevel)
         {
             if (maxLevel <= 1)
@@ -452,7 +464,7 @@ namespace TU_Card_XML_Gen.NewCards
                 unit.Add(SkillNode(skill, scale[1], name, 1, maxLevel, chainOffset, chainTotal, stageFromTop));
             }
 
-            unit.Add(new XElement("set", spec.SetId));
+            unit.Add(new XElement("set", chainTotal > 0 && chainOffset > 0 ? FusedSet(spec.SetId) : spec.SetId));
 
             int maxLevelId = baseId;
             for (int level = 2; level <= maxLevel; level++)
